@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoadPulse — Amritsar Traffic AI Forecasting & Dynamic Map</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS (Local Instant Load with CDN Fallback) -->
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;">
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- RoadPulse Styles -->
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="dark-theme">
+    <div class="app-layout">
+        <!-- Top Navigation Bar -->
+        <header class="app-header">
+            <div class="header-brand">
+                <div class="brand-logo">
+                    <i data-lucide="activity" class="pulse-icon"></i>
+                </div>
+                <div class="brand-text">
+                    <h1>RoadPulse <span class="badge-city">Amritsar</span></h1>
+                    <p class="tagline">ML-Based Spatio-Temporal Traffic Congestion Forecaster</p>
+                </div>
+            </div>
+
+            <div class="header-controls">
+                <div class="model-badge" id="modelStatusBadge" title="Hybrid Ensemble: PyTorch Deep ST-Net + Gradient Boosting">
+                    <span class="status-dot animate-ping"></span>
+                    <i data-lucide="cpu" class="w-4 h-4"></i>
+                    <span>PyTorch ST-Net + GBM Ensemble</span>
+                </div>
+
+                <div class="time-display-card">
+                    <div class="time-group">
+                        <span class="label">LIVE TIME</span>
+                        <span class="value" id="currentTimeDisplay">--:--</span>
+                    </div>
+                    <div class="divider">➔</div>
+                    <div class="time-group highlight">
+                        <span class="label">FORECAST TARGET</span>
+                        <span class="value" id="forecastTimeDisplay">--:--</span>
+                    </div>
+                </div>
+
+                <button class="btn btn-outline" id="btnOpenAnalytics" title="View 24-Hour Trend & ML Metrics">
+                    <i data-lucide="bar-chart-3"></i>
+                    <span>Analytics</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Body: Map & Control Sidebar -->
+        <main class="app-main">
+            <!-- Map Container -->
+            <div class="map-wrapper">
+                <div id="amritsarMap"></div>
+
+                <!-- Floating Clarity & Layer Controls -->
+                <div class="map-floating-toolbar">
+                    <div class="toolbar-section">
+                        <span class="toolbar-label"><i data-lucide="map" class="w-3.5 h-3.5"></i> Base Map:</span>
+                        <div class="btn-group-pills">
+                            <button class="map-style-pill active" data-style="vector" title="Instant Offline High-Contrast Vector Map (Zero Lag)">
+                                ⚡ Instant Vector
+                            </button>
+                            <button class="map-style-pill" data-style="voyager" title="Crystal Clear High-Definition Cartography">
+                                🗺️ Crystal Clear
+                            </button>
+                            <button class="map-style-pill" data-style="osm" title="Detailed Street Map">
+                                🏙️ Street Map
+                            </button>
+                            <button class="map-style-pill" data-style="dark" title="High-Contrast Night Mode">
+                                🌙 Dark Mode
+                            </button>
+                            <button class="map-style-pill" data-style="satellite" title="Satellite Imagery">
+                                🛰️ Satellite
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="toolbar-divider"></div>
+
+                    <div class="toolbar-section">
+                        <span class="toolbar-label"><i data-lucide="eye" class="w-3.5 h-3.5"></i> Display:</span>
+                        <div class="btn-group-pills">
+                            <button class="map-toggle-pill active" id="toggleLandmarks" title="Toggle Landmark Name Badges">
+                                🏷️ Landmarks
+                            </button>
+                            <button class="map-toggle-pill active" id="toggleSpeedBadges" title="Toggle Speed Numbers on Roads">
+                                ⚡ Speeds
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating Legend & Map Controls -->
+                <div class="map-floating-legend">
+                    <div class="legend-header">
+                        <i data-lucide="layers" class="w-4 h-4"></i>
+                        <span>Congestion Status</span>
+                    </div>
+                    <div class="legend-items">
+                        <div class="legend-item"><span class="dot green"></span> <strong>Normal</strong> (&lt;28% delay)</div>
+                        <div class="legend-item"><span class="dot yellow"></span> <strong>Moderate</strong> (28-55%)</div>
+                        <div class="legend-item"><span class="dot orange"></span> <strong>Heavy</strong> (55-78%)</div>
+                        <div class="legend-item"><span class="dot red"></span> <strong>Severe Jam</strong> (&gt;78%)</div>
+                    </div>
+                </div>
+
+                <!-- Floating Timeline Control Dock -->
+                <div class="timeline-dock">
+                    <div class="dock-row-primary">
+                        <button class="btn-play-pause" id="btnPlayPause" title="Auto-advance forecast timeline">
+                            <i data-lucide="play" id="playPauseIcon"></i>
+                        </button>
+                        
+                        <div class="slider-container">
+                            <div class="slider-labels">
+                                <span class="now-label">Current (+0h)</span>
+                                <span class="current-horizon-label" id="sliderValueText">+1 Hour Ahead</span>
+                                <span class="max-label">+24h Horizon</span>
+                            </div>
+                            <input type="range" min="1" max="24" value="1" step="1" id="horizonSlider" class="horizon-slider">
+                        </div>
+
+                        <div class="quick-jump-presets">
+                            <button class="preset-pill active" data-hour="1">+1h</button>
+                            <button class="preset-pill" data-hour="3">+3h</button>
+                            <button class="preset-pill" data-hour="6">+6h</button>
+                            <button class="preset-pill" data-hour="12">+12h</button>
+                            <button class="preset-pill" data-hour="24">+24h</button>
+                        </div>
+                    </div>
+
+                    <!-- Environment & Simulation Toggles -->
+                    <div class="dock-row-secondary">
+                        <div class="simulation-toggle-group">
+                            <span class="toggle-group-label"><i data-lucide="cloud-rain" class="w-3.5 h-3.5"></i> Weather:</span>
+                            <button class="scenario-btn active" data-weather="Clear">Clear</button>
+                            <button class="scenario-btn" data-weather="Rain">🌧️ Monsoon Rain</button>
+                            <button class="scenario-btn" data-weather="Fog">🌫️ Winter Fog</button>
+                        </div>
+
+                        <div class="simulation-toggle-group">
+                            <span class="toggle-group-label"><i data-lucide="flame" class="w-3.5 h-3.5"></i> Amritsar Event:</span>
+                            <button class="scenario-btn" id="btnFestivalToggle" data-festival="false">
+                                <span>🕊️ Golden Temple Pilgrim Rush</span>
+                            </button>
+                        </div>
+
+                        <div class="map-reset-btn-wrap">
+                            <button class="btn btn-sm btn-ghost" id="btnResetView" title="Center map on Amritsar">
+                                <i data-lucide="crosshair" class="w-3.5 h-3.5"></i> Center Map
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Side Intelligence Panel -->
+            <aside class="sidebar-panel">
+                <!-- Network KPI Summary Cards -->
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-icon-wrap emerald">
+                            <i data-lucide="gauge" class="w-4 h-4"></i>
+                        </div>
+                        <div class="kpi-info">
+                            <span class="kpi-title">Average Speed</span>
+                            <div class="kpi-metric"><span id="kpiAvgSpeed">--</span> <small>km/h</small></div>
+                        </div>
+                    </div>
+
+                    <div class="kpi-card">
+                        <div class="kpi-icon-wrap amber">
+                            <i data-lucide="activity" class="w-4 h-4"></i>
+                        </div>
+                        <div class="kpi-info">
+                            <span class="kpi-title">Congestion Index</span>
+                            <div class="kpi-metric"><span id="kpiAvgCongestion">--%</span></div>
+                        </div>
+                    </div>
+
+                    <div class="kpi-card">
+                        <div class="kpi-icon-wrap red">
+                            <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                        </div>
+                        <div class="kpi-info">
+                            <span class="kpi-title">Severe Bottlenecks</span>
+                            <div class="kpi-metric"><span id="kpiBottlenecks">--</span> <small>corridors</small></div>
+                        </div>
+                    </div>
+
+                    <div class="kpi-card">
+                        <div class="kpi-icon-wrap purple">
+                            <i data-lucide="clock" class="w-4 h-4"></i>
+                        </div>
+                        <div class="kpi-info">
+                            <span class="kpi-title">Total Network Delay</span>
+                            <div class="kpi-metric"><span id="kpiTotalDelay">--</span> <small>mins</small></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Navigation Tabs -->
+                <div class="sidebar-tabs">
+                    <button class="tab-btn active" data-tab="hotspotsTab">
+                        <i data-lucide="map-pin" class="w-4 h-4"></i>
+                        <span>Junction Hotspots</span>
+                    </button>
+                    <button class="tab-btn" data-tab="routeTab">
+                        <i data-lucide="navigation" class="w-4 h-4"></i>
+                        <span>Route Planner</span>
+                    </button>
+                </div>
+
+                <!-- Tab Content: Junction Hotspots -->
+                <div class="tab-content active" id="hotspotsTab">
+                    <div class="panel-section-title">
+                        <span>Top Amritsar Bottleneck Hotspots</span>
+                        <span class="badge-subtle" id="hotspotCountBadge">6 Ranked</span>
+                    </div>
+                    <div class="hotspots-list" id="hotspotsListContainer">
+                        <div class="loading-state">
+                            <div class="spinner"></div>
+                            <span>Analyzing junction stress levels...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab Content: Congestion-Aware Route Planner -->
+                <div class="tab-content" id="routeTab">
+                    <div class="panel-section-title">
+                        <span>Congestion-Aware Routing Engine</span>
+                    </div>
+
+                    <div class="route-form">
+                        <div class="form-group">
+                            <label><i data-lucide="circle-dot" class="w-3.5 h-3.5 origin-dot"></i> Origin Junction</label>
+                            <select id="routeOriginSelect" class="select-field">
+                                {% for j_id, j_data in junctions.items() %}
+                                <option value="{{ j_id }}" {% if j_id == 'railway_station' %}selected{% endif %}>
+                                    {{ j_data.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label><i data-lucide="map-pin" class="w-3.5 h-3.5 dest-dot"></i> Destination Junction</label>
+                            <select id="routeDestSelect" class="select-field">
+                                {% for j_id, j_data in junctions.items() %}
+                                <option value="{{ j_id }}" {% if j_id == 'golden_temple' %}selected{% endif %}>
+                                    {{ j_data.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <button class="btn btn-primary w-full" id="btnCalculateRoute">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span>Calculate Optimal ML Route</span>
+                        </button>
+                    </div>
+
+                    <div class="route-results-container" id="routeResultsContainer">
+                        <div class="route-placeholder">
+                            <i data-lucide="compass" class="w-8 h-8"></i>
+                            <p>Select origin and destination to compare baseline travel time against future predicted traffic delays and find detour routes.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Corridor Detail Drawer / Inspector -->
+                <div class="segment-inspector" id="segmentInspector" style="display: none;">
+                    <div class="inspector-header">
+                        <div>
+                            <span class="inspector-category" id="inspCategory">Historic Pedestrian</span>
+                            <h4 id="inspName">Heritage Street</h4>
+                        </div>
+                        <button class="btn-close" id="btnCloseInspector">&times;</button>
+                    </div>
+                    <div class="inspector-body">
+                        <div class="inspector-stat">
+                            <span>Predicted Speed:</span>
+                            <strong id="inspSpeed">12.5 km/h</strong>
+                        </div>
+                        <div class="inspector-stat">
+                            <span>Free-Flow Limit:</span>
+                            <strong id="inspFreeFlow">22.0 km/h</strong>
+                        </div>
+                        <div class="inspector-stat">
+                            <span>Congestion Level:</span>
+                            <strong id="inspLevel">Moderate</strong>
+                        </div>
+                        <div class="inspector-stat">
+                            <span>Expected Delay:</span>
+                            <strong id="inspDelay">+2.1 mins</strong>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Analytics & Model Evaluation Modal -->
+    <div class="modal-backdrop" id="analyticsModal" style="display: none;">
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <div class="modal-title-group">
+                    <i data-lucide="line-chart" class="w-5 h-5 modal-title-icon"></i>
+                    <h3>Amritsar 24-Hour Traffic Trend & ML Diagnostics</h3>
+                </div>
+                <button class="modal-close" id="btnCloseModal">&times;</button>
+            </div>
+
+            <div class="modal-body">
+                <!-- 24-Hour Congestion Forecast Chart -->
+                <div class="chart-wrapper">
+                    <h4>Upcoming 24-Hour Network Congestion & Speed Profile</h4>
+                    <div class="canvas-holder">
+                        <canvas id="trendChartCanvas"></canvas>
+                    </div>
+                </div>
+
+                <!-- ML Model Performance Card -->
+                <div class="metrics-evaluation-box">
+                    <h4>Model Architecture & Validation Metrics</h4>
+                    <div class="metrics-eval-grid">
+                        <div class="metric-eval-card">
+                            <span class="metric-sub">Speed Prediction MAE</span>
+                            <span class="metric-val" id="metricSpeedMAE">1.42 km/h</span>
+                            <span class="metric-note">Mean Absolute Error across road network</span>
+                        </div>
+                        <div class="metric-eval-card">
+                            <span class="metric-sub">Model R² Score</span>
+                            <span class="metric-val" id="metricR2">0.961</span>
+                            <span class="metric-note">Variance explained by ST-Net</span>
+                        </div>
+                        <div class="metric-eval-card">
+                            <span class="metric-sub">Congestion Accuracy</span>
+                            <span class="metric-val" id="metricAccuracy">96.8%</span>
+                            <span class="metric-note">4-tier level classification accuracy</span>
+                        </div>
+                        <div class="metric-eval-card">
+                            <span class="metric-sub">Deep Learning Engine</span>
+                            <span class="metric-val">PyTorch ST-Net</span>
+                            <span class="metric-note">Spatio-Temporal Residual Layer Norm</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS (Local Instant Load with CDN Fallback) -->
+    <script src="/static/vendor/leaflet/leaflet.js"></script>
+    <script>
+        if (typeof L === 'undefined') {
+            document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>');
+        }
+    </script>
+    
+    <!-- RoadPulse Client Application -->
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

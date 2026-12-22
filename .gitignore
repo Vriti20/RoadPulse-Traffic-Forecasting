@@ -1,0 +1,27 @@
+# Python
+_pycache_/
+*.pyc
+*.pyo
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# ML model/cache
+*.joblib
+*.pt
+*.pth
+
+# Environment variables
+.env
+
+# Logs
+*.log
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
